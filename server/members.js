@@ -6,7 +6,8 @@ const AGENTS = ['claude', 'gemini', 'gpt'];
 const INFO = {
   user: { name: '我', via: '' },
   claude: { name: 'Claude', vendor: 'Anthropic', via: 'Claude Code' },
-  gemini: { name: 'Gemini', vendor: 'Google', via: 'Antigravity CLI' },
+  // readOnly：这位成员在群里永远只读（程序每次叫它时都加了限制），轮到"能写文件"的步骤也写不了
+  gemini: { name: 'Gemini', vendor: 'Google', via: 'Antigravity CLI', readOnly: true },
   gpt: { name: 'GPT', vendor: 'OpenAI', via: 'Codex' },
 };
 
@@ -21,7 +22,7 @@ const ROLES = {
   },
   engineer: {
     name: '工程师',
-    duty: '按派活单写成块的实现并给出回执；做代码审查。',
+    duty: '按派活单写成块的实现并给出回执。',
   },
 };
 const ROLE_KEYS = Object.keys(ROLES);
@@ -117,14 +118,21 @@ function charter(agent, room, settings) {
   ].join('\n');
 }
 
-function modeLine(agent, room, settings) {
-  if (agent === 'gemini') {
+// 这位成员有没有可能写文件（Gemini 在群里永远只读）
+function writable(agent) {
+  return !!INFO[agent] && !INFO[agent].readOnly;
+}
+
+// 每次叫成员发言时附上的权限提醒。canWrite：这一轮他能不能写文件——
+// 只有开发模式里"派活"的实现那一步可以，其余步骤和平常聊天都只读。
+function modeLine(agent, canWrite, settings) {
+  if (!writable(agent)) {
     return '提醒：你在本群只做讨论和评审——需要的材料都在群消息里；不要创建、修改、删除任何文件，不要执行有副作用的命令。';
   }
-  if (room.mode === 'work') {
-    return `提醒：当前是「动手模式」——可以在工作目录 ${settings.workspace} 内创建和修改文件；不要动这个目录以外的任何东西。`;
+  if (canWrite) {
+    return `提醒：这一步你可以在工作目录 ${settings.workspace} 内创建和修改文件；不要动这个目录以外的任何东西。`;
   }
-  return '提醒：当前是「讨论模式」——只读。不要创建、修改、删除任何文件，不要执行有副作用的命令。';
+  return '提醒：这一轮只读。不要创建、修改、删除任何文件，不要执行有副作用的命令。';
 }
 
 function formatMessage(m) {
@@ -166,6 +174,6 @@ function defaultInstruction(target, settings) {
 
 module.exports = {
   AGENTS, INFO, ROLES, ROLE_KEYS,
-  rolesOf, roleLabel, displayName, parseMentions, wantsSequence,
+  rolesOf, roleLabel, displayName, writable, parseMentions, wantsSequence,
   charter, modeLine, formatMessage, defaultInstruction,
 };

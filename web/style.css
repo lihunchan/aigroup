@@ -155,10 +155,6 @@ input, textarea, select { font: inherit; color: inherit; }
 .icon-btn:hover { background: var(--side-hover); color: var(--text); }
 .only-narrow { display: none; }
 
-.seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--side); border: 1px solid var(--line); }
-.seg button { padding: 3px 13px; border-radius: 7px; font-size: 13px; color: var(--muted); line-height: 1.6; }
-.seg button.on { background: var(--panel); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
-.seg button[data-mode="work"].on { color: var(--c-claude); }
 
 /* 主控叫不动时的提醒条 */
 .banner {
@@ -173,7 +169,9 @@ input, textarea, select { font: inherit; color: inherit; }
   display: flex; align-items: center; gap: 10px; padding: 9px 22px; border-bottom: 1px solid var(--line);
   background: var(--panel); font-size: 13px; overflow-x: auto; white-space: nowrap;
 }
-.flowbar-name { font-weight: 650; flex: none; }
+.flowbar-name { font-weight: 650; flex: none; display: inline-flex; align-items: center; gap: 8px; }
+.flowbar-mode { font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 6px; background: var(--side); color: var(--muted); }
+.step-write { font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 5px; color: var(--c-claude); border: 1px solid color-mix(in srgb, var(--c-claude) 45%, transparent); line-height: 1.5; }
 .steps { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .steps::-webkit-scrollbar { display: none; }
 .step { display: inline-flex; align-items: center; gap: 7px; padding: 3px 11px 3px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); flex: none; }
@@ -350,12 +348,18 @@ input, textarea, select { font: inherit; color: inherit; }
 .jump { position: absolute; left: 50%; transform: translateX(-50%); bottom: 150px; padding: 6px 14px; border-radius: 999px; background: var(--ink); color: var(--ink-text); font-size: 13px; box-shadow: var(--shadow); z-index: 3; }
 .composer { padding: 6px 22px 14px; background: var(--bg); }
 .composer-inner { max-width: 860px; margin: 0 auto; }
-.chips { display: flex; gap: 7px; flex-wrap: wrap; margin-bottom: 8px; }
+.chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+/* "开发模式"：三个流程是它的三步 */
+.mode-name { font-size: 12px; font-weight: 600; padding: 4px 9px; border-radius: 7px; background: var(--side); color: var(--muted); cursor: default; white-space: nowrap; margin-right: 2px; }
+.chip-arrow { color: var(--faint); font-size: 12px; }
 .chip { font-size: 13px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--text); white-space: nowrap; }
 .chip:hover { border-color: var(--line-strong); }
 .chip.on { background: var(--ink); color: var(--ink-text); border-color: transparent; font-weight: 600; }
 .flow-hint { font-size: 12.5px; color: var(--muted); margin: -1px 2px 8px; line-height: 1.6; }
 .flow-hint b { color: var(--text); font-weight: 600; }
+.flow-perm { margin-top: 2px; }
+.flow-perm.can { color: var(--c-claude); }
+.flow-perm .kbd { margin-left: 6px; color: var(--text); font-size: 11.5px; }
 .input-row { position: relative; display: flex; align-items: flex-end; gap: 8px; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 16px; padding: 8px 8px 8px 16px; box-shadow: var(--shadow); }
 .input-row:focus-within { border-color: var(--text); }
 #input { flex: 1; resize: none; border: 0; outline: 0; background: transparent; padding: 6px 0; line-height: 1.6; max-height: 220px; min-height: 38px; }

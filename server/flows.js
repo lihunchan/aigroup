@@ -1,10 +1,16 @@
 'use strict';
-// 固定流程：把"谁先说、谁后说、各自说什么"写死，由程序按顺序叫人，
-// 不依赖 AI 自己记得规矩。对应参考图里的三段：出方案 → 设计评审 → 派活/验收（外加代码审查）。
+// 开发模式：把"谁先说、谁后说、各自说什么"写死，由程序按顺序叫人，不依赖 AI 自己记得规矩。
+// 它由三个流程连成一条线，对应参考图里的三段：各出一份方案 → 设计评审 → 派活（实现 + 验收）。
+// 每个流程走完都停下来等用户拍板，拍板之后再进下一个。
+//
+// 写文件的权限跟着流程走（以前靠一个"讨论 / 动手"开关，现在没有了）：
+//   · 带 write: true 的那一步（"派活"里的"实现并回执"），负责的成员可以在工作目录里创建、修改文件；
+//   · 其余所有步骤，以及流程之外的平常聊天，一律只读。
 //
 // 每一步的 who 写的是分工（lead 主控 / advisor 军师 / engineer 工程师），
 // 具体由哪家 AI 担任在设置里指定。同一步里有多位成员时，他们同时、互不可见地回答。
-// ctx: { lead, advisor, engineer（成员显示名）, peer（同一步里的其他成员）, canWrite, workspace }
+// ctx: { lead, advisor, engineer（成员显示名）, peer（同一步里的其他成员）, workspace,
+//        canWrite（这一步里这位成员能不能写文件）, wrote（这次流程里，负责实现的人能不能把文件写进工作目录） }
 //
 // 带 ask: true 的一步是"主控向用户提问"：主控问 → 用户答 → 主控再判断要不要接着问，
 // 可以来回很多轮，直到主控宣布问清楚了才进入下一步（提问卡片的格式见 ask.js）。
@@ -185,10 +191,9 @@ const FLOWS = [
     id: 'build',
     icon: '🛠️',
     name: '派活',
-    desc: '主控定接口和验收标准、写成派活单 → 工程师实现并回执 → 主控读改动、验收',
+    desc: '主控定接口和验收标准、写成派活单 → 工程师实现并回执（这一步他可以在工作目录里写文件）→ 主控读改动、验收',
     placeholder: '可以补充要求；留空则按群里已拍板的设计稿来',
     defaultText: '按上面已经拍板的设计稿，定接口和验收标准，然后派活。',
-    next: 'review',
     steps: [
       {
         label: '定接口和验收标准',
@@ -206,11 +211,12 @@ const FLOWS = [
       {
         label: '实现并回执',
         who: ['engineer'],
+        write: true, // 整个开发模式里，只有这一步有写文件的权限（限工作目录之内）
         instruction: (c) => [
           `请按 ${c.lead} 刚发的派活单执行。`,
           c.canWrite
-            ? `在工作目录 ${c.workspace} 内直接创建/修改文件。`
-            : '当前是讨论模式，你没有写文件的权限：请把完整代码按文件分块写在回复里，每块标明文件路径。',
+            ? `这一步你有写文件的权限：在工作目录 ${c.workspace} 内直接创建/修改文件。`
+            : '你在本群没有写文件的权限：请把完整代码按文件分块写在回复里，每块标明文件路径。',
           '完成后给出回执：1) 做了什么 2) 改了哪些文件 3) 怎么验证 4) 遗留问题，或与派活单不一致的地方。',
           NO_AT,
         ].join('\n'),
@@ -219,43 +225,8 @@ const FLOWS = [
         label: '读改动、验收',
         who: ['lead'],
         instruction: (c) => [
-          `请验收 ${c.engineer} 的回执：${c.canWrite ? '先阅读工作目录里的实际改动，再' : ''}对照派活单的验收标准，逐条给出"通过 / 不通过 + 依据"。`,
+          `请验收 ${c.engineer} 的回执：${c.wrote ? `先阅读工作目录 ${c.workspace} 里的实际改动，再` : ''}对照派活单的验收标准，逐条给出"通过 / 不通过 + 依据"。`,
           `有不通过项时写清要 ${c.engineer} 改什么；最后向用户汇报整体结论。${NO_AT}`,
-        ].join('\n'),
-      },
-    ],
-  },
-  {
-    id: 'review',
-    icon: '🔍',
-    name: '代码审查',
-    desc: '工程师审查 → 主控回应并修改 → 工程师复审（最多 2 轮）',
-    placeholder: '可以说明审查重点；留空则审查最近的改动',
-    defaultText: '对刚才的改动做一次代码审查。',
-    steps: [
-      {
-        label: '审查（第 1 轮）',
-        who: ['engineer'],
-        instruction: (c) => [
-          `请对${c.canWrite ? `工作目录 ${c.workspace} 里的` : '群里最近贴出的'}代码改动做代码审查（这是第 1 轮，最多 2 轮）。`,
-          '只报真正的问题，按严重程度排序：位置 → 问题 → 后果 → 建议改法。',
-          `没有问题就直说"无阻塞问题"。${NO_AT}`,
-        ].join('\n'),
-      },
-      {
-        label: '回应并修改',
-        who: ['lead'],
-        instruction: (c) => [
-          `请逐条回应 ${c.engineer} 的审查意见：接受的${c.canWrite ? '直接改掉，并说明改了什么' : '给出改后的代码'}；不接受的写明理由。`,
-          NO_AT,
-        ].join('\n'),
-      },
-      {
-        label: '复审（第 2 轮，最后一轮）',
-        who: ['engineer'],
-        instruction: () => [
-          '这是第 2 轮，也是最后一轮审查：只复核上一轮提出的问题是否已经解决，并检查修改有没有引入新问题。',
-          `给出最终结论：可以合并 / 仍有阻塞问题（逐条列出）。${NO_AT}`,
         ].join('\n'),
       },
     ],
@@ -266,9 +237,16 @@ function get(id) {
   return FLOWS.find((f) => f.id === id) || null;
 }
 
+// 三个流程合起来叫什么（页面上把它们画成一个模式里的三步）
+const MODE = {
+  name: '开发模式',
+  desc: '各出一份方案 → 设计评审 → 派活，三步连着走，每一步走完等你拍板。前两步成员只读；到派活，负责实现的成员才能在工作目录里写文件。',
+};
+
 // 给网页用的精简描述（不含提示词）
 function publicList() {
-  return FLOWS.map((f) => ({
+  return FLOWS.map((f, i) => ({
+    stage: i + 1, // 是开发模式的第几步
     id: f.id,
     icon: f.icon,
     name: f.name,
@@ -276,8 +254,8 @@ function publicList() {
     placeholder: f.placeholder,
     requireText: !!f.requireText,
     next: f.next || null,
-    steps: f.steps.map((s) => ({ label: s.label, who: s.who, ask: !!s.ask })),
+    steps: f.steps.map((s) => ({ label: s.label, who: s.who, ask: !!s.ask, write: !!s.write })),
   }));
 }
 
-module.exports = { FLOWS, get, publicList };
+module.exports = { FLOWS, MODE, get, publicList };

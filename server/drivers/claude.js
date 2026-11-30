@@ -6,7 +6,7 @@ const { runProcess, DriverError } = require('../proc');
 
 // 只读类工具：预先放行（没有人在旁边点"允许"）。
 const READ_TOOLS = ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch'];
-// 动手模式多给两个写文件的工具，但【不】预先放行：
+// 轮到能写文件的那一步（"派活"里的实现）时，多给两个写文件的工具，但【不】预先放行：
 // 由 acceptEdits 模式只自动同意"工作目录之内"的修改；目录之外的写入需要询问，而询问一律被拒。
 // （如果把 Edit/Write 也写进预先放行的名单，就等于允许它写电脑上任何位置。）
 const WRITE_TOOLS = [...READ_TOOLS, 'Edit', 'Write'];

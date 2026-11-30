@@ -17,7 +17,9 @@
     setup: {},  // 每位成员的工具和连接情况（装了没有、哪一份、登录了没有、正在进行的连接任务）
     sizes: {},  // 还没装的工具要下载多大
     wizard: null, redraw: null, mode: 'dev', dataDir: '',
+    flowMode: { name: '开发模式', desc: '' }, // 三个流程合起来叫什么
   };
+  const STAGE_NUM = ['①', '②', '③', '④', '⑤'];
 
   // ---------- 小工具 ----------
 
@@ -196,7 +198,7 @@
       return;
     }
     bar.hidden = false;
-    bar.append(el('span', { text: '主控 ' + nameOf(lead) + ' 现在叫不动（' + d.text + '）。不点名的消息和固定流程都要靠主控。' }));
+    bar.append(el('span', { text: '主控 ' + nameOf(lead) + ' 现在叫不动（' + d.text + '）。不点名的消息和开发模式都要靠主控。' }));
     bar.append(el('button', {
       class: 'note-btn', type: 'button', text: d.state === 'off' ? '去设置' : (d.state === 'login' || d.state === 'missing') ? '去连接' : '怎么解决',
       onclick: function () { if (d.state === 'off') showSettings(); else showMember(lead); },
@@ -230,10 +232,6 @@
       .filter(function (a) { return S.settings.members[a].enabled; })
       .map(function (a) { return nameOf(a) + '（' + roleLabel(a) + '）'; });
     $('roomSub').textContent = ['我'].concat(names).join(' · ');
-    $('modeSeg').querySelectorAll('button').forEach(function (b) {
-      b.classList.toggle('on', b.dataset.mode === r.mode);
-      b.setAttribute('aria-pressed', b.dataset.mode === r.mode ? 'true' : 'false');
-    });
     document.title = r.title + ' · AI 群聊';
   }
 
@@ -246,7 +244,9 @@
     }
     bar.hidden = false;
     bar.textContent = '';
-    bar.append(el('span', { class: 'flowbar-name', text: (f.icon ? f.icon + ' ' : '') + f.name }));
+    bar.append(el('span', { class: 'flowbar-name' },
+      f.group ? el('span', { class: 'flowbar-mode', text: f.group }) : null,
+      (f.stage ? (STAGE_NUM[f.stage - 1] || f.stage + '.') + ' ' : '') + f.name));
     const steps = el('div', { class: 'steps' });
     f.steps.forEach(function (s, i) {
       if (i) steps.append(el('span', { class: 'step-arrow', text: '→' }));
@@ -254,7 +254,8 @@
       steps.append(el('span', { class: 'step ' + s.state },
         el('span', { class: 'num', text: mark }),
         s.label + (s.state === 'waiting' ? ' · 等你回答' : ''),
-        el('span', { class: 'who', text: s.agents.map(nameOf).join(' ∥ ') + (s.ask ? ' ⇄ 我' : '') })));
+        el('span', { class: 'who', text: s.agents.map(nameOf).join(' ∥ ') + (s.ask ? ' ⇄ 我' : '') }),
+        s.write ? el('span', { class: 'step-write', title: '这一步可以在工作目录里创建、修改文件；其余步骤只读', text: '可写文件' }) : null));
     });
     steps.append(el('span', { class: 'step-arrow', text: '→' }));
     steps.append(el('span', { class: 'step' + (f.state === 'done' ? ' running' : '') },
@@ -294,7 +295,7 @@
     const next = m.meta && m.meta.next;
     if (next) {
       inner.append(el('button', {
-        class: 'note-btn', type: 'button', text: '下一步：' + (next.icon ? next.icon + ' ' : '') + next.name,
+        class: 'note-btn', type: 'button', text: '下一步：' + stageLabel(next.id, next.name),
         onclick: function () { pickFlow(next.id, true); },
       }));
     }
@@ -571,9 +572,9 @@
     const adv = nameOf(S.settings.roles.advisor);
     const eng = nameOf(S.settings.roles.engineer);
     const how = [
-      ['直接说话，或者 @ 点名', '不点名时由主控 ' + lead + ' 回应；@ 谁谁来答；同时 @ 多位，他们各答各的、这一轮互相看不到对方。'],
+      ['直接说话，或者 @ 点名', '不点名时由主控 ' + lead + ' 回应；@ 谁谁来答；同时 @ 多位，他们各答各的、这一轮互相看不到对方。平常聊天时他们只读，不会动你的文件。'],
       ['AI 之间会自己接力', '他们在回复里互相 @ 就能直接对话，不用你来回转述。没有人再 @ 时自然停下等你，你也可以随时点"停止"。'],
-      ['要按步骤来，就用下面的流程按钮', '各出一份方案 → 设计评审 → 派活 → 代码审查。每一步谁说话由程序安排，最后都停下来等你拍板。出方案之前，主控会先用几道选择题把你的需求问清楚。'],
+      ['要做东西，就用下面的"' + S.flowMode.name + '"', '① 各出一份方案 → ② 设计评审 → ③ 派活，三步连着走：每一步谁说话由程序安排，走完都停下来等你拍板。出方案之前，主控会先用几道选择题把你的需求问清楚。前两步成员只读；到派活，工程师 ' + eng + ' 才能在工作目录里写文件。'],
     ];
     const tries = [
       { text: '@所有人 各用两三句话说说：三个 AI 在同一个群里协作，你最适合负责什么？' },
@@ -594,7 +595,7 @@
     tries.forEach(function (t) {
       const f = t.flow && S.flows.find(function (x) { return x.id === t.flow; });
       list.append(el('button', {
-        type: 'button', text: (f ? f.icon + ' ' + f.name + '：' : '') + t.text,
+        type: 'button', text: (f ? S.flowMode.name + '：' : '') + t.text,
         onclick: function () {
           pickFlow(t.flow || null);
           const input = $('input');
@@ -627,7 +628,7 @@
     const box = el('div', { class: 'quick', id: 'quick' });
     if (next) {
       box.append(el('button', {
-        class: 'primary', type: 'button', text: '同意，进入下一步：' + next.name,
+        class: 'primary', type: 'button', text: '同意，进入下一步：' + next.name, title: permText(next.id),
         onclick: function () { send('同意，按这个来。', next.id); },
       }));
     } else {
@@ -745,17 +746,52 @@
     input.style.height = Math.min(220, input.scrollHeight) + 'px';
   }
 
+  // 输入框上方的"开发模式"：三个流程是它的三步，点哪一步就从哪一步发起。
   function renderChips() {
     const box = $('chips');
     box.textContent = '';
-    S.flows.forEach(function (f) {
+    if (!S.flows.length) return;
+    box.append(el('span', { class: 'mode-name', title: S.flowMode.desc, text: S.flowMode.name }));
+    S.flows.forEach(function (f, i) {
+      if (i) box.append(el('span', { class: 'chip-arrow', 'aria-hidden': 'true', text: '→' }));
       const on = S.picked === f.id;
       box.append(el('button', {
         class: 'chip' + (on ? ' on' : ''), type: 'button', title: f.desc, 'aria-pressed': on ? 'true' : 'false',
-        text: f.icon + ' ' + f.name,
+        text: (STAGE_NUM[i] || '') + ' ' + f.name,
         onclick: function () { pickFlow(on ? null : f.id, true); },
       }));
     });
+  }
+
+  // "② 设计评审"这样的叫法
+  function stageLabel(id, fallback) {
+    const i = S.flows.findIndex(function (x) { return x.id === id; });
+    return i < 0 ? (fallback || id) : (STAGE_NUM[i] || '') + ' ' + S.flows[i].name;
+  }
+
+  // 这一步里谁能写文件——写文件的权限跟着流程走，没有单独的开关：
+  // 只有"派活"里负责实现的成员可以在工作目录里写，其余步骤和平常聊天都只读。
+  function permInfo(id) {
+    const f = S.flows.find(function (x) { return x.id === id; });
+    const steps = f ? f.steps.filter(function (x) { return x.write; }) : [];
+    const writers = [];
+    steps.forEach(function (st) {
+      st.who.forEach(function (role) {
+        const a = S.settings.roles[role];
+        if (a && writers.indexOf(a) < 0) writers.push(a);
+      });
+    });
+    const able = writers.filter(function (a) { return !(S.info[a] && S.info[a].readOnly); });
+    return { step: steps[0] ? steps[0].label : '', writers: writers, able: able };
+  }
+
+  function permText(id) {
+    const p = permInfo(id);
+    if (!p.step) return '这一步只读：成员只讨论，不改任何文件。';
+    if (!p.able.length) {
+      return '负责实现的 ' + p.writers.map(nameOf).join('、') + ' 在群里只读，写不了文件——代码会贴在群里。想让成员直接写文件，到"设置与分工"里把工程师换成别的成员。';
+    }
+    return '到「' + p.step + '」时，' + p.able.map(nameOf).join('、') + ' 可以在工作目录里创建、修改文件（这个目录以外的动不了）；其余步骤只读。';
   }
 
   function pickFlow(id, focus) {
@@ -771,8 +807,11 @@
           .filter(function (v, i, arr) { return arr.indexOf(v) === i; });
         return who.join(' ∥ ') + ' ' + s.label;
       }).join(' → ');
+      const p = permInfo(f.id);
       hint.hidden = false;
-      hint.append(el('b', { text: '流程「' + f.name + '」' }), '：' + chain + ' → 等你拍板');
+      hint.append(el('b', { text: stageLabel(f.id) }), '：' + chain + ' → 等你拍板',
+        el('div', { class: 'flow-perm' + (p.able.length ? ' can' : '') }, permText(f.id),
+          p.able.length ? el('span', { class: 'kbd', text: S.settings.workspace }) : null));
       input.placeholder = f.placeholder || DEFAULT_PH;
       $('btnSend').textContent = '发起';
     } else {
@@ -994,7 +1033,7 @@
     ws.value = s.workspace;
     ws.addEventListener('change', function () { s.workspace = ws.value; });
     body.append(el('div', { class: 'field' }, el('span', { class: 'lbl', text: '工作目录' }), ws,
-      el('div', { class: 'hint', text: '成员读文件、以及"动手模式"下写文件的地方。想让他们看某个项目，就填那个项目文件夹的完整路径。' })));
+      el('div', { class: 'hint', text: '成员读文件、以及派活时写文件的地方。想让他们看某个项目，就填那个项目文件夹的完整路径。' })));
 
     body.append(el('div', { class: 'modal-actions' },
       el('button', { class: 'btn', type: 'button', text: '取消', onclick: closeModal }),
@@ -1123,26 +1162,6 @@
             } catch (e) { toast(e.message); }
           },
         }))));
-  }
-
-  function confirmWorkMode() {
-    openModal(el('div', null,
-      el('h3', { text: '切换到「动手模式」？' }),
-      el('p', { class: 'lead', text: '切换后，Claude 和 GPT 可以在工作目录里创建、修改文件；Gemini 仍然只参与讨论。' }),
-      el('div', { class: 'field' }, el('span', { class: 'lbl', text: '工作目录' }), el('span', { class: 'kbd', text: S.settings.workspace })),
-      el('p', { class: 'lead', text: '他们不会被允许改动这个目录以外的东西。想换目录，先到"设置与分工"里改。' }),
-      el('div', { class: 'modal-actions' },
-        el('button', { class: 'btn', type: 'button', text: '保持讨论模式', onclick: closeModal }),
-        el('button', {
-          class: 'btn primary', type: 'button', text: '切换到动手模式',
-          onclick: function () { closeModal(); setMode('work'); },
-        }))));
-  }
-
-  async function setMode(mode) {
-    try {
-      await api('PATCH', '/api/rooms/' + S.roomId, { mode: mode });
-    } catch (e) { toast(e.message); }
   }
 
   // ---------- 连接成员（装工具、登录） ----------
@@ -1463,6 +1482,7 @@
     S.settings = d.settings;
     S.options = d.options;
     S.flows = d.flows;
+    S.flowMode = d.flowMode || S.flowMode;
     S.rooms = d.rooms;
     S.health = d.health || {};
     S.root = d.root;
@@ -1568,7 +1588,6 @@
       case 'room':
         if (mine && S.room) {
           S.room.title = ev.title;
-          S.room.mode = ev.mode;
           renderHeader();
         }
         break;
@@ -1650,12 +1669,6 @@
     $('btnDeleteRoom').addEventListener('click', showDelete);
     $('btnJump').addEventListener('click', scrollBottom);
     $('stream').addEventListener('scroll', function () { if (nearBottom()) $('btnJump').hidden = true; });
-    $('modeSeg').addEventListener('click', function (e) {
-      const b = e.target.closest('button');
-      if (!b || !S.room || b.dataset.mode === S.room.mode) return;
-      if (b.dataset.mode === 'work') confirmWorkMode();
-      else setMode('discuss');
-    });
     $('btnMenu').addEventListener('click', function () {
       $('sidebar').classList.add('open');
       $('scrim').hidden = false;

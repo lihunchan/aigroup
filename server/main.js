@@ -169,6 +169,7 @@ async function stateView(recheck) {
     // Gemini 这一路的模型清单是向 Antigravity 现问的；source 说明这份清单的来历（live 现问 / cache 上次的 / builtin 内置）。
     options: { ...store.options(), geminiModels: cat.models, geminiModelsSource: cat.source },
     flows: flows.publicList(),
+    flowMode: flows.MODE, // 三个流程合起来叫"开发模式"
     rooms: hub.roomSummaries(),
     health: h,
     root: paths.ROOT,
@@ -239,9 +240,8 @@ async function handle(req, res) {
         const room = store.getRoom(id);
         if (!room) throw hub.httpError(404, '找不到这个群');
         const body = await readBody(req);
-        if (body.mode && body.mode !== room.mode && hub.isBusy(id)) throw hub.httpError(409, '群里还有人在说话，等他们说完再切换模式。');
         store.updateRoom(room, body);
-        hub.emit({ type: 'room', roomId: id, title: room.title, mode: room.mode });
+        hub.emit({ type: 'room', roomId: id, title: room.title });
         hub.emitRooms();
         return send(res, 200, { room: hub.roomView(id) });
       }

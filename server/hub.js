@@ -6,8 +6,10 @@
 //   2. AI 的回复里 @ 了别的 AI → 自动把对方叫起来（这就是"直接沟通"）。
 //   3. 同一条消息叫到多位 → 他们同时作答，这一轮互相看不到对方的回复（"各出一份"）。
 //   4. 回复里没有再 @ 谁，接力就自然停下，等用户发话；用户随时可以点"停止"。
-//   5. 固定流程（flows.js）由程序按步骤叫人，流程中的回复不再触发 @ 接力。
+//   5. 开发模式（flows.js）的三个流程由程序按步骤叫人，流程中的回复不再触发 @ 接力。
 //   6. 流程里"问清需求"这种步骤：主控提问后流程停下来等用户回答，答完再接着走（可以来回很多轮）。
+//   7. 写文件的权限跟着流程走：只有"派活"里负责实现的那一步能在工作目录里写文件；
+//      其余步骤和平常聊天一律只读（没有"讨论 / 动手"开关了）。
 const EventEmitter = require('events');
 const fs = require('fs');
 const store = require('./store');
@@ -64,7 +66,9 @@ function flowView(run) {
   if (!run) return null;
   return {
     runId: run.id, id: run.flowId, name: run.name, icon: run.icon, next: run.next,
-    state: run.state, steps: run.steps.map((s) => ({ label: s.label, agents: s.agents, state: s.state, ask: !!s.ask })),
+    group: flows.MODE.name, stage: run.stage, stages: flows.FLOWS.length, // 开发模式的第几步 / 共几步
+    // write：这一步里有成员能在工作目录里写文件
+    state: run.state, steps: run.steps.map((s) => ({ label: s.label, agents: s.agents, state: s.state, ask: !!s.ask, write: !!s.write })),
     // 流程停在"等你回答"时：等的是哪一条提问、第几轮、有没有选项卡片
     wait: run.wait ? { askId: run.wait.askId, round: run.wait.round, card: !!run.wait.card } : null,
   };
@@ -75,7 +79,6 @@ function summary(room) {
   return {
     id: room.id,
     title: room.title,
-    mode: room.mode,
     updatedAt: room.updatedAt,
     count: room.messages.length,
     busy: isBusy(room.id),
@@ -95,7 +98,7 @@ function roomView(roomId) {
   const typing = {};
   for (const [agent, st] of r.running) typing[agent] = typingView(st);
   return {
-    id: room.id, title: room.title, mode: room.mode, createdAt: room.createdAt,
+    id: room.id, title: room.title, createdAt: room.createdAt,
     messages: room.messages, typing, flow: flowView(r.flow), busy: isBusy(roomId),
   };
 }
@@ -164,7 +167,7 @@ function buildPrompt(room, target, settings) {
     parts.push(`${head}${note}\n\n${kept.map(M.formatMessage).join('\n\n')}`);
   }
   const instruction = target.instruction || M.defaultInstruction(target, settings);
-  parts.push(`【轮到你（${M.displayName(agent)}）发言】\n${instruction}\n\n${M.modeLine(agent, room, settings)}`);
+  parts.push(`【轮到你（${M.displayName(agent)}）发言】\n${instruction}\n\n${M.modeLine(agent, !!target.write && M.writable(agent), settings)}`);
   return { text: parts.join('\n\n————————\n\n'), snapshot };
 }
 
@@ -219,7 +222,7 @@ async function runTurn(room, r, round, target) {
       model: wantModel,
       effort: cfg.effort || '',
       cwd,
-      canWrite: room.mode === 'work' && agent !== 'gemini',
+      canWrite: !!target.write && M.writable(agent), // 只有"派活"里负责实现的那一步能写文件
       title: `群聊·${room.title}`,
       onEvent,
       signal: ac.signal,
@@ -324,7 +327,7 @@ async function runRound(room, r, round) {
         const next = run.next && flows.get(run.next);
         post(room, {
           from: 'system', kind: 'system',
-          text: `「${run.name}」流程走完了，等你拍板。`,
+          text: `${flows.MODE.name}的「${run.name}」这一步走完了，等你拍板。`,
           meta: next ? { next: { id: next.id, name: next.name, icon: next.icon } } : undefined,
         });
       } else {
@@ -405,10 +408,10 @@ function autoTitle(room, text) {
   if (!t) return;
   room.title = t;
   store.saveRoom(room);
-  emit({ type: 'room', roomId: room.id, title: room.title, mode: room.mode });
+  emit({ type: 'room', roomId: room.id, title: room.title });
 }
 
-// ---------- 固定流程 ----------
+// ---------- 开发模式的流程 ----------
 
 // 准备一次流程。saved 是服务重启前存下的"等你回答"现场，有它就照原样接回来。
 function makeRun(flow, settings, saved) {
@@ -421,15 +424,19 @@ function makeRun(flow, settings, saved) {
   return {
     id: saved ? saved.runId : store.uid('f'),
     flowId: flow.id, name: flow.name, icon: flow.icon, next: flow.next || null,
+    stage: flows.FLOWS.indexOf(flow) + 1,
     state: 'running',
     names: (saved && saved.names) || names,
     plan, // 每一步的定义和由谁来做（只在后台用，不发给页面）
-    steps: plan.map((p) => ({ label: p.def.label, agents: p.agents, state: 'pending', ask: !!p.def.ask })),
+    steps: plan.map((p) => ({
+      label: p.def.label, agents: p.agents, state: 'pending', ask: !!p.def.ask,
+      write: !!p.def.write && p.agents.some(M.writable),
+    })),
     wait: null,
   };
 }
 
-// 流程的第 i 步：叫谁、对每个人说什么。提示词在轮到这一步时才生成，用的是当时的模式和工作目录。
+// 流程的第 i 步：叫谁、对每个人说什么、这一步能不能写文件。提示词在轮到这一步时才生成，用的是当时的工作目录。
 // askOpts 只用于"向用户提问"的步骤：{ round: 第几轮, final: 用户是否说了别再问 }
 function stepRound(room, run, i, askOpts) {
   const settings = store.getSettings();
@@ -440,8 +447,12 @@ function stepRound(room, run, i, askOpts) {
     stepIndex: i,
     targets: step.agents.map((a) => {
       const peers = step.agents.filter((x) => x !== a);
-      const ctx = { ...run.names, peer: peers.map(M.displayName).join('、'), canWrite: room.mode === 'work', workspace: settings.workspace };
-      const t = { agent: a, by: 'flow', peers };
+      const ctx = {
+        ...run.names, peer: peers.map(M.displayName).join('、'), workspace: settings.workspace,
+        canWrite: !!def.write && M.writable(a), // 这一步里，这位成员能不能写文件
+        wrote: run.plan.some((p) => p.def.write && p.agents.some(M.writable)), // 这次流程里，负责实现的人能不能把文件写进工作目录
+      };
+      const t = { agent: a, by: 'flow', peers, write: !!def.write };
       if (def.ask) {
         const o = askOpts || { round: 1 };
         t.ask = { round: o.round, final: !!o.final, repair: def.repair };

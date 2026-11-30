@@ -182,7 +182,9 @@ function load() {
         try { messages.push(JSON.parse(line)); } catch { /* 跳过坏行 */ }
       }
     } catch { /* 还没有消息 */ }
-    rooms.set(meta.id, { mode: 'discuss', sessions: {}, ...meta, messages });
+    const room = { sessions: {}, ...meta, messages };
+    delete room.mode; // 以前的"讨论 / 动手"开关已经取消（写文件的权限现在跟着流程走），旧记录里的这一项不再保留
+    rooms.set(meta.id, room);
   }
 }
 
@@ -203,7 +205,6 @@ function createRoom(title) {
     titled: !!t,       // 用户自己起过名字就不再自动改名
     createdAt: now,
     updatedAt: now,
-    mode: 'discuss',   // discuss 只读讨论 / work 允许改工作目录里的文件
     sessions: {},      // 每位成员在自家应用里的会话编号，以及他已经读到第几条消息
     messages: [],
   };
@@ -217,7 +218,6 @@ function updateRoom(room, patch) {
     room.title = patch.title.trim().slice(0, 40);
     room.titled = true;
   }
-  if (patch.mode === 'discuss' || patch.mode === 'work') room.mode = patch.mode;
   saveRoom(room);
   return room;
 }
